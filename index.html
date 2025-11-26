@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title> Image Retouching & Background Remover</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Custom styles for the Before/After Slider */
+        #before-after-container {
+            position: relative;
+            overflow: hidden;
+            cursor: ew-resize;
+            border-radius: 0.75rem; /* rounded-xl */
+        }
+        #after-image-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 50%; /* Initial split */
+            height: 100%;
+            overflow: hidden;
+            border-right: 2px solid white; /* Separator line */
+        }
+        #before-image, #after-image {
+            display: block;
+            width: 100%;
+            height: 100%;
+            object-fit: contain; /* Changed to contain to better show background removal */
+            transition: none; /* Removed filter transition */
+        }
+        #after-image {
+            /* Ensures the 'after' image starts at the exact same position as the 'before' image */
+            transform: translateZ(0); /* Force hardware acceleration */
+        }
+
+        /* Custom handle for the slider */
+        #slider-handle {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 10;
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            background: white;
+            box-shadow: 0 0 0 5px rgba(255, 255, 255, 0.5);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            pointer-events: none; /* Allows mouse events to pass through to the container */
+            transition: background 0.2s ease-in-out;
+        }
+        #slider-handle svg {
+            color: #10b981; /* Emerald 500 */
+        }
+
+        /* Loading animation */
+        .spinner {
+            border: 4px solid rgba(255, 255, 255, 0.1);
+            border-top-color: #10b981;
+            border-radius: 50%;
+            width: 20px;
+            height: 20px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        /* Custom scrollbar for aesthetics */
+        body::-webkit-scrollbar {
+            width: 8px;
+        }
+        body::-webkit-scrollbar-thumb {
+            background-color: #374151; /* Gray-700 */
+            border-radius: 20px;
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-gray-100 min-h-screen p-4 md:p-8 font-sans">
+
+    <div class="max-w-6xl mx-auto">
+        <header class="text-center mb-10">
+            <h1 class="text-4xl md:text-5xl font-extrabold tracking-tight text-emerald-400">
+                <span class="bg-clip-text text-transparent bg-gradient-to-r from-emerald-400 to-teal-400">
+                    Free Image Studio
+                </span>
+            </h1>
+            <p class="text-gray-400 mt-2 text-lg">Effortless Retouching & Background Removal</p>
+        </header>
+
+        <main class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+
+            <!-- Control Panel (Left/Top) -->
+            <div class="lg:col-span-1 bg-gray-800 p-6 rounded-xl shadow-2xl h-fit sticky top-8">
+                <h2 class="text-2xl font-bold mb-6 border-b border-gray-700 pb-3">Image Processing Controls</h2>
+
+                <!-- 1. Image Upload -->
+                <div class="mb-6">
+                    <label for="imageUpload" class="block text-sm font-medium mb-2 text-gray-300">Upload Your Image</label>
+                    <input type="file" id="imageUpload" accept="image/png, image/jpeg" class="w-full text-sm text-gray-400 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-emerald-500 file:text-white hover:file:bg-emerald-600 transition duration-300 cursor-pointer">
+                </div>
+
+                <!-- 2. Tool Selection -->
+                <div class="mb-6">
+                    <label class="block text-sm font-medium mb-2 text-gray-300">Select Tool</label>
+                    <div class="flex space-x-4">
+                        <button id="retouch-btn" class="flex-1 py-3 px-4 rounded-lg text-sm font-medium transition duration-300 shadow-md bg-emerald-500 hover:bg-emerald-600 text-white">
+                            Face Retouching
+                        </button>
+                        <button id="bgremove-btn" class="flex-1 py-3 px-4 rounded-lg text-sm font-medium transition duration-300 shadow-md bg-gray-600 hover:bg-gray-500 text-white">
+                            Background Remover
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 3. Process Button -->
+                <button id="process-btn" class="w-full py-4 text-lg font-bold rounded-xl bg-teal-500 hover:bg-teal-600 text-white transition duration-300 shadow-lg shadow-teal-500/50 flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed" disabled>
+                    <span id="process-text">Process Image (API)</span>
+                    <div id="loading-spinner" class="hidden spinner ml-3"></div>
+                </button>
+
+                <!-- 4. Download Button -->
+                <button id="download-btn" class="w-full mt-4 py-3 text-sm font-semibold rounded-xl bg-gray-600 hover:bg-gray-500 text-white transition duration-300 shadow-md disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center" disabled>
+                    <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+                    Download Result
+                </button>
+
+            </div>
+
+            <!-- Image View & Result (Right/Bottom) -->
+            <div class="lg:col-span-2 bg-gray-800 p-6 rounded-xl shadow-2xl">
+                <h2 class="text-2xl font-bold mb-6 border-b border-gray-700 pb-3">Result Preview</h2>
+
+                <!-- Before/After Slider Area -->
+                <div class="w-full aspect-video">
+                    <div id="before-after-container" class="relative w-full h-full bg-gray-700">
+
+                        <!-- Before Image (Base) -->
+                        <img id="before-image" src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=1200&auto=format&fit=crop&ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D" alt="Original Image" class="w-full h-full object-contain">
+                        <div class="absolute top-2 left-2 px-3 py-1 bg-gray-900/70 text-sm font-semibold text-white rounded-md shadow-lg">BEFORE</div>
+
+                        <!-- After Image (Clipped) -->
+                        <div id="after-image-container" class="transition-all duration-100 ease-out">
+                            <img id="after-image" src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=1200&auto=format&fit=crop&ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D" alt="Processed Image" class="w-full h-full object-contain relative right-1/2">
+                            <div class="absolute top-2 right-2 px-3 py-1 bg-emerald-500/70 text-sm font-semibold text-white rounded-md shadow-lg">AFTER</div>
+                        </div>
+
+                        <!-- Separator Handle -->
+                        <div id="slider-handle">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M8 9l4-4 4 4m0 6l-4 4-4-4"></path></svg>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="message-box" class="mt-4 p-4 bg-gray-700/50 text-sm text-gray-300 rounded-lg hidden">
+                    Please upload an image and select a tool to begin processing.
+                </div>
+            </div>
+        </main>
+
+        <footer class="text-center mt-10 text-gray-500 text-sm">
+            <p>&copy; 2025 AI Image Studio. All rights reserved. Processing.</p>
+        </footer>
+    </div>
+
+    <script>
+        // Global Constants and Initial Setup
+        const defaultImageUrl = "https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=1200&auto=format&fit=crop&ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D";
+        const errorImageUrl = "https://placehold.co/800x600/ef4444/ffffff?text=API%20ERROR";
+        
+        // Gemini API Configuration
+        const API_KEY = ""; // Canvas will provide this if empty
+        const API_URL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image-preview:generateContent?key=${API_KEY}`;
+        const MAX_RETRIES = 5;
+
+        // Element Selectors
+        const elements = {
+            imageUpload: document.getElementById('imageUpload'),
+            retouchBtn: document.getElementById('retouch-btn'),
+            bgRemoveBtn: document.getElementById('bgremove-btn'),
+            processBtn: document.getElementById('process-btn'),
+            downloadBtn: document.getElementById('download-btn'),
+            beforeImage: document.getElementById('before-image'),
+            afterImage: document.getElementById('after-image'),
+            afterContainer: document.getElementById('after-image-container'),
+            sliderContainer: document.getElementById('before-after-container'),
+            sliderHandle: document.getElementById('slider-handle'),
+            loadingSpinner: document.getElementById('loading-spinner'),
+            processText: document.getElementById('process-text'),
+            messageBox: document.getElementById('message-box')
+        };
+
+        // State Management
+        let appState = {
+            selectedTool: 'retouch', // 'retouch' or 'bgremove'
+            isImageUploaded: false,
+            uploadedImageMimeType: 'image/jpeg',
+            uploadedImageBase64: null,
+            processedImageBase64: null,
+            isProcessed: false,
+            sliderPosition: 0.5, // 0.0 to 1.0
+            isDragging: false
+        };
+
+        // --- Utility Functions ---
+
+        /**
+         * Converts a File object to a Base64 string for the API payload.
+         * @param {File} file 
+         * @returns {Promise<{base64: string, mimeType: string}>}
+         */
+        function getBase64Image(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => {
+                    const base64String = reader.result.split(',')[1];
+                    resolve({ base64: base64String, mimeType: file.type });
+                };
+                reader.onerror = error => reject(error);
+                reader.readAsDataURL(file);
+            });
+        }
+        
+        /**
+         * Generic fetch function with exponential backoff for retries.
+         * @param {string} url 
+         * @param {object} options 
+         * @param {number} retries 
+         * @returns {Promise<Response>}
+         */
+        async function fetchWithRetry(url, options, retries = 0) {
+            try {
+                const response = await fetch(url, options);
+                if (!response.ok && response.status === 429 && retries < MAX_RETRIES) {
+                    const delay = Math.pow(2, retries) * 1000 + Math.random() * 1000;
+                    await new Promise(resolve => setTimeout(resolve, delay));
+                    return fetchWithRetry(url, options, retries + 1);
+                }
+                if (!response.ok) {
+                    throw new Error(`HTTP error! Status: ${response.status}`);
+                }
+                return response;
+            } catch (error) {
+                if (retries < MAX_RETRIES) {
+                    const delay = Math.pow(2, retries) * 1000 + Math.random() * 1000;
+                    await new Promise(resolve => setTimeout(resolve, delay));
+                    return fetchWithRetry(url, options, retries + 1);
+                }
+                throw error;
+            }
+        }
+
+        /**
+         * Shows a message in the UI for feedback
+         * @param {string} message 
+         * @param {string} type 
+         */
+        function showMessage(message, type = 'info') {
+            elements.messageBox.textContent = message;
+            elements.messageBox.classList.remove('hidden', 'bg-red-700/50', 'bg-emerald-700/50', 'bg-gray-700/50');
+            
+            if (type === 'error') {
+                elements.messageBox.classList.add('bg-red-700/50');
+            } else if (type === 'success') {
+                 elements.messageBox.classList.add('bg-emerald-700/50');
+            } else {
+                 elements.messageBox.classList.add('bg-gray-700/50');
+            }
+        }
+        
+        /**
+         * Updates the UI state of the tool buttons.
+         */
+        function updateToolButtons() {
+            const activeClasses = 'bg-emerald-500 hover:bg-emerald-600';
+            const inactiveClasses = 'bg-gray-600 hover:bg-gray-500';
+
+            if (appState.selectedTool === 'retouch') {
+                elements.retouchBtn.className = elements.retouchBtn.className.replace(inactiveClasses, activeClasses);
+                elements.bgRemoveBtn.className = elements.bgRemoveBtn.className.replace(activeClasses, inactiveClasses);
+            } else {
+                elements.retouchBtn.className = elements.retouchBtn.className.replace(activeClasses, inactiveClasses);
+                elements.bgRemoveBtn.className = elements.bgRemoveBtn.className.replace(inactiveClasses, activeClasses);
+            }
+        }
+
+        /**
+         * Updates the state of the Process button based on if an image is uploaded.
+         */
+        function updateProcessButton() {
+            elements.processBtn.disabled = !appState.isImageUploaded;
+            if (!appState.isImageUploaded) {
+                elements.downloadBtn.disabled = true;
+                showMessage("Please upload an image to enable processing.");
+            } else {
+                elements.messageBox.classList.add('hidden');
+            }
+        }
+
+        /**
+         * Applies the before/after slider position.
+         */
+        function updateSliderPosition(x) {
+            const rect = elements.sliderContainer.getBoundingClientRect();
+            let newX = x - rect.left;
+            
+            // Clamp position between 0 and container width
+            newX = Math.max(0, Math.min(newX, rect.width));
+            appState.sliderPosition = newX / rect.width;
+
+            // Apply position to containers
+            const percent = appState.sliderPosition * 100;
+            
+            // Clip the "After" container
+            elements.afterContainer.style.width = `${percent}%`;
+            
+            // Move the separator handle
+            elements.sliderHandle.style.left = `${percent}%`;
+            
+            // Reposition the "After" image inside its clipped container
+            // This ensures the image inside the clipped container remains aligned with the 'Before' image.
+            elements.afterImage.style.marginLeft = `-${percent}%`;
+        }
+
+
+        // --- Event Handlers ---
+
+        /**
+         * Handles image file upload and updates the initial view.
+         */
+        async function handleImageUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            try {
+                const { base64, mimeType } = await getBase64Image(file);
+                const imgDataUrl = `data:${mimeType};base64,${base64}`;
+
+                // Store state
+                appState.uploadedImageBase64 = base64;
+                appState.uploadedImageMimeType = mimeType;
+                appState.isImageUploaded = true;
+                appState.isProcessed = false;
+                appState.processedImageBase64 = null;
+
+                // Update both before and after images initially
+                elements.beforeImage.src = imgDataUrl;
+                elements.afterImage.src = imgDataUrl;
+                elements.afterImage.style.filter = 'none'; // Clear any previous filters
+
+                // Reset slider position to 50%
+                updateSliderPosition(elements.sliderContainer.getBoundingClientRect().width / 2);
+                
+                showMessage("Image uploaded successfully. Select a tool and click Process.", 'success');
+                updateProcessButton();
+
+            } catch (error) {
+                 elements.beforeImage.src = errorImageUrl;
+                 elements.afterImage.src = errorImageUrl;
+                 showMessage("Error reading file or unsupported format.", 'error');
+                 appState.isImageUploaded = false;
+                 updateProcessButton();
+            }
+        }
+
+        /**
+         * Calls the Gemini API to process the image.
+         */
+        async function handleProcess() {
+            if (!appState.isImageUploaded || !appState.uploadedImageBase64) {
+                showMessage("Please upload an image first.", 'error');
+                return;
+            }
+
+            // Define prompt based on selected tool
+            let userPrompt;
+            if (appState.selectedTool === 'retouch') {
+                userPrompt = "Professionally retouch the face of the subject to smooth the skin, remove minor blemishes, and enhance facial features. Maintain realistic texture and keep the background the same.";
+            } else {
+                // Background removal with a replacement background
+                userPrompt = "Segment the main subject from the image and place them on a clean, solid, light-gray background. Do not alter the subject's appearance.";
+            }
+
+            // --- API Call Setup ---
+            const payload = {
+                contents: [
+                    {
+                        role: "user",
+                        parts: [
+                            { text: userPrompt },
+                            {
+                                inlineData: {
+                                    mimeType: appState.uploadedImageMimeType,
+                                    data: appState.uploadedImageBase64
+                                }
+                            }
+                        ]
+                    }
+                ],
+                generationConfig: {
+                    responseModalities: ["IMAGE"],
+                    // The model will generate a new image based on the input image and text prompt
+                },
+            };
+
+            // UI Loading State
+            elements.processBtn.disabled = true;
+            elements.downloadBtn.disabled = true;
+            elements.loadingSpinner.classList.remove('hidden');
+            elements.processText.textContent = "Processing (Gemini)...";
+            elements.processBtn.classList.remove('bg-teal-500');
+            elements.processBtn.classList.add('bg-gray-600');
+            showMessage(`Sending request for ${appState.selectedTool === 'retouch' ? 'Face Retouching' : 'Background Removal'}...`);
+
+            try {
+                const response = await fetchWithRetry(API_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                
+                const result = await response.json();
+                
+                const candidate = result.candidates?.[0];
+                const part = candidate?.content?.parts?.find(p => p.inlineData);
+
+                if (part && part.inlineData && part.inlineData.data) {
+                    const base64Data = part.inlineData.data;
+                    const mimeType = part.inlineData.mimeType || 'image/png'; // Default to png if missing
+
+                    appState.processedImageBase64 = base64Data;
+                    const resultDataUrl = `data:${mimeType};base64,${base64Data}`;
+
+                    // Update AFTER image
+                    elements.afterImage.src = resultDataUrl;
+
+                    // Final UI Success State
+                    appState.isProcessed = true;
+                    elements.downloadBtn.disabled = false;
+                    showMessage(`${appState.selectedTool === 'retouch' ? 'Retouching' : 'Background Removal'} successful!`, 'success');
+
+                } else {
+                    throw new Error("API did not return a valid image.");
+                }
+
+            } catch (error) {
+                console.error("Gemini API Error:", error);
+                showMessage(`Processing failed. Error: ${error.message || 'Unknown API issue.'}`, 'error');
+                elements.afterImage.src = elements.beforeImage.src; // Fallback to original
+                appState.processedImageBase64 = null;
+                appState.isProcessed = false;
+
+            } finally {
+                // Restore button states
+                elements.processBtn.disabled = false;
+                elements.loadingSpinner.classList.add('hidden');
+                elements.processText.textContent = "Process Image (API)";
+                elements.processBtn.classList.remove('bg-gray-600');
+                elements.processBtn.classList.add('bg-teal-500');
+            }
+        }
+        
+        /**
+         * Downloads the processed image data.
+         */
+        function handleDownload() {
+            if (!appState.isProcessed || !appState.processedImageBase64) {
+                showMessage("No processed image available for download.", 'error');
+                return;
+            }
+            
+            // Get the data URL from the state
+            const mimeType = 'image/png'; // Assuming API returns PNG or we convert to it
+            const dataUrl = `data:${mimeType};base64,${appState.processedImageBase64}`;
+
+            const downloadLink = document.createElement('a');
+            downloadLink.href = dataUrl;
+            downloadLink.download = `${appState.selectedTool}_gemini_result.png`;
+            document.body.appendChild(downloadLink);
+            downloadLink.click();
+            document.body.removeChild(downloadLink);
+            showMessage("Download initiated for the processed image.", 'success');
+        }
+
+        // --- Slider Dragging Logic (Remains the same) ---
+
+        function startDragging(event) {
+            if (appState.isImageUploaded) {
+                appState.isDragging = true;
+                elements.sliderContainer.style.cursor = 'ew-resize';
+                updateSliderPosition(event.touches ? event.touches[0].clientX : event.clientX);
+            }
+        }
+
+        function stopDragging() {
+            appState.isDragging = false;
+            elements.sliderContainer.style.cursor = 'ew-resize';
+        }
+
+        function dragMove(event) {
+            if (!appState.isDragging) return;
+            event.preventDefault(); // Prevent text selection/scrolling
+            updateSliderPosition(event.touches ? event.touches[0].clientX : event.clientX);
+        }
+
+
+        // --- Initializers and Listeners ---
+
+        window.onload = function() {
+            // Set initial tool
+            updateToolButtons();
+            updateProcessButton();
+            showMessage("Welcome! Upload an image to start editing.");
+
+            // Event Listeners
+            elements.imageUpload.addEventListener('change', handleImageUpload);
+            elements.processBtn.addEventListener('click', handleProcess);
+            elements.downloadBtn.addEventListener('click', handleDownload);
+
+            elements.retouchBtn.addEventListener('click', () => {
+                appState.selectedTool = 'retouch';
+                updateToolButtons();
+                showMessage("Face Retouching selected. Submit the image for processing.");
+            });
+
+            elements.bgRemoveBtn.addEventListener('click', () => {
+                appState.selectedTool = 'bgremove';
+                updateToolButtons();
+                showMessage("Background Remover selected. The background will be replaced with a solid light-gray color.");
+            });
+
+            // Slider Listeners (Mouse & Touch)
+            elements.sliderContainer.addEventListener('mousedown', startDragging);
+            window.addEventListener('mouseup', stopDragging);
+            window.addEventListener('mousemove', dragMove);
+
+            elements.sliderContainer.addEventListener('touchstart', (e) => startDragging(e), { passive: false });
+            window.addEventListener('touchend', stopDragging);
+            window.addEventListener('touchmove', (e) => dragMove(e), { passive: false });
+            
+            // Initial slider position update
+            setTimeout(() => {
+                updateSliderPosition(elements.sliderContainer.getBoundingClientRect().width / 2);
+            }, 100); 
+            
+            // Handle window resize for responsive slider positioning
+            window.addEventListener('resize', () => {
+                const newWidth = elements.sliderContainer.getBoundingClientRect().width;
+                updateSliderPosition(newWidth * appState.sliderPosition);
+            });
+        };
+
+    </script>
+</body>
+</html>
